@@ -1,26 +1,34 @@
 import React, { useState } from "react";
-import { ArrowRight, Plus, CheckCircle2, AlertTriangle } from "lucide-react";
+import { ArrowRight, Plus, CheckCircle2, AlertTriangle, ChevronRight } from "lucide-react";
 import type { FactoryState } from "../types";
-import { createIdea, promoteIdea } from "../api";
+import { createIdea, promoteIdea, updateIdeaStage } from "../api";
 import { BotAvatar } from "./BotAvatar";
 
 interface Props {
   state: FactoryState;
+  projectFilter: string | null;
+  onClearProject: () => void;
   onToast: (msg: string) => void;
   onRefresh: () => void;
 }
 
 const STAGES = [
-  { key: "backlog", label: "Backlog", bot: "Backlog", desc: "Sorts ideas, blocks weak claims" },
-  { key: "research", label: "Research", bot: "Research", desc: "Builds 2 prototypes & measures" },
-  { key: "formalize", label: "Formalizer", bot: "Formalizer", desc: "Turns wishes into checkable specs" },
-  { key: "ready", label: "Ready to Build", bot: "Executor", desc: "Promote to tasks/*.toml" },
+  { key: "backlog", label: "Backlog", bot: "Backlog", desc: "Sorts ideas, blocks weak claims", next: "research" },
+  { key: "research", label: "Research", bot: "Research", desc: "Builds 2 prototypes & measures", next: "formalize" },
+  { key: "formalize", label: "Formalizer", bot: "Formalizer", desc: "Turns wishes into checkable specs", next: "ready" },
+  { key: "ready", label: "Ready to Build", bot: "Executor", desc: "Promote to tasks/*.toml", next: "" },
 ];
 
-export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
+export const BoardView: React.FC<Props> = ({
+  state,
+  projectFilter,
+  onClearProject,
+  onToast,
+  onRefresh,
+}) => {
   const [title, setTitle] = useState("");
   const [source, setSource] = useState("");
-  const [project, setProject] = useState("feature");
+  const [project, setProject] = useState(projectFilter || "feature");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -42,6 +50,16 @@ export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
     }
   };
 
+  const handleAdvance = async (id: string, nextStage: string) => {
+    try {
+      await updateIdeaStage(id, { stage: nextStage });
+      onToast(`Moved idea to ${nextStage}`);
+      onRefresh();
+    } catch (err) {
+      onToast(`Move failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const handlePromote = async (id: string) => {
     try {
       const res = await promoteIdea(id);
@@ -52,18 +70,36 @@ export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
     }
   };
 
+  const visibleIdeas = projectFilter
+    ? state.ideas.filter((i) => i.project === projectFilter)
+    : state.ideas;
+  const visibleTasks = projectFilter
+    ? state.tasks.filter((t) => t.project === projectFilter)
+    : state.tasks;
+
   return (
     <div className="space-y-8">
       {/* Drop-an-idea bar (Slide 5: "You drop in links. The bots do the checking") */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
-        <div className="mb-4">
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
-            How an idea becomes a task
-          </h1>
-          <p className="text-sm text-slate-500">
-            Drop a plain-English request, bug report, or link. Backlog, Research, and Formalizer turn
-            it into a machine-checkable task.
-          </p>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+              How an idea becomes a task
+            </h1>
+            <p className="text-sm text-slate-500">
+              Drop a plain-English request, bug report, or link. Backlog, Research, and Formalizer turn
+              it into a machine-checkable task.
+            </p>
+          </div>
+          {projectFilter && (
+            <button
+              type="button"
+              onClick={onClearProject}
+              className="rounded-full bg-slate-900 px-3 py-1 font-mono text-xs text-white hover:bg-slate-800"
+            >
+              project: {projectFilter} ×
+            </button>
+          )}
         </div>
 
         <form onSubmit={handleSubmit} className="grid gap-3 md:grid-cols-12">
@@ -77,7 +113,7 @@ export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
           />
           <input
             type="text"
-            placeholder="Source (X link, issue, user note)"
+            placeholder="Source (link or issue)"
             value={source}
             onChange={(e) => setSource(e.target.value)}
             className="rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none focus:border-slate-400 md:col-span-3"
@@ -117,7 +153,7 @@ export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
       {/* 4-Stage Intake Columns */}
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {STAGES.map((stage) => {
-          const items = state.ideas.filter((i) => i.stage === stage.key);
+          const items = visibleIdeas.filter((i) => i.stage === stage.key);
           return (
             <div
               key={stage.key}
@@ -169,13 +205,24 @@ export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
                           ))}
                         </ul>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => handlePromote(idea.id)}
-                        className="mt-3 inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
-                      >
-                        Promote to task <ArrowRight className="h-3 w-3" />
-                      </button>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {stage.next && (
+                          <button
+                            type="button"
+                            onClick={() => handleAdvance(idea.id, stage.next)}
+                            className="inline-flex items-center gap-0.5 rounded-lg bg-slate-200/80 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-300/80"
+                          >
+                            {stage.next} <ChevronRight className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handlePromote(idea.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                        >
+                          Promote <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
                   ))
                 )}
@@ -188,10 +235,10 @@ export const BoardView: React.FC<Props> = ({ state, onToast, onRefresh }) => {
       {/* Active Tasks Queue */}
       <section className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs">
         <h2 className="mb-4 text-base font-semibold text-slate-900">
-          Tasks in factory ({state.tasks.length})
+          Tasks in factory ({visibleTasks.length})
         </h2>
         <div className="divide-y divide-slate-100">
-          {state.tasks.map((t) => (
+          {visibleTasks.map((t) => (
             <div key={t.id} className="flex flex-wrap items-start justify-between gap-3 py-3.5">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">

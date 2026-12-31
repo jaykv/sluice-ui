@@ -46,6 +46,19 @@ export async function createIdea(idea: Pick<Idea, "title" | "source" | "project"
   return res.json() as Promise<Idea>;
 }
 
+export async function updateIdeaStage(
+  id: string,
+  patch: { stage?: string; notes?: string; done_when?: string[] }
+) {
+  const res = await fetch(`${BASE}/api/ideas/${encodeURIComponent(id)}/stage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<Idea>;
+}
+
 export async function promoteIdea(id: string) {
   const res = await fetch(`${BASE}/api/ideas/${encodeURIComponent(id)}/promote`, {
     method: "POST",
@@ -68,4 +81,10 @@ export async function runGateCheck() {
   const res = await fetch(`${BASE}/api/check`, { method: "POST" });
   if (!res.ok) throw new Error(await res.text());
   return res.json();
+}
+
+export async function runQueueCycle() {
+  const res = await fetch(`${BASE}/api/queue/cycle`, { method: "POST" });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<{ ok: boolean; landed: number }>;
 }

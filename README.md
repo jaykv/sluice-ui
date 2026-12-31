@@ -1,37 +1,41 @@
 # sluice-ui
 
-Control room UI for [sluice](https://github.com/jaykv/sluice) — built for both developers and
-non-developers to steer a deterministic software factory.
+Local control room for [sluice](https://github.com/jaykv/sluice).
 
-## Two-binary architecture
+## How it works
 
-- **`sluice`** (Go single binary) owns all state, git operations, sandboxing, blinded 2+2
-  build/review, Lander merge queue, and the 5 deterministic walls.
-- **`sluice-ui`** (React 19 + TypeScript + Vite + Tailwind CSS; ready for Tauri v2 desktop
-  packaging) talks exclusively to `sluice serve` over HTTP + Server-Sent Events.
+`sluice` owns all git state, sandboxing, blinded build and review, the merge queue, and the gate checks. `sluice-ui` talks to `sluice serve` over HTTP and Server-Sent Events. It never writes to git or repository files directly.
 
-## Quickstart
+## Run it
 
-1. Start the `sluice` backend (live repo or zero-setup demo):
-   ```sh
-   sluice serve --demo
-   # or inside any sluice-initialized repo:
-   sluice serve
-   ```
-2. Start the UI:
-   ```sh
-   npm install
-   npm run dev
-   ```
-3. Open `http://localhost:5173`.
+Start the backend in your repository, or use demo data with no repository setup:
 
-## Views
+```sh
+sluice serve --demo
+```
 
-- **Morning Briefing** — commits landed, reverts, broken changes stopped, repro hit rate, and
-  interactive **Decision Cards** (`Look` / `Approve`) that write directly into `evals/cases/`.
-- **Idea -> Task Board** — drop a plain-English idea or link; track Backlog -> Research ->
-  Formalizer -> Ready to Build and promote straight into `tasks/*.toml`.
-- **Lander & 5 Walls** — run the tiered parallel gate live, inspect blinded 2+2 runs and
-  reproduced bugs (including `base_failing` flags), and follow the append-only `sluice/ledger`.
-- **Skills & Autonomy** — edit `/design-principles`, `/project-goals`, and `/empirical-research`,
-  track earned autonomy per area, and copy the 5 `setup.md` prompts.
+Start the web app in a second terminal:
+
+```sh
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`.
+
+## Screens
+
+- **Morning briefing.** Shows landed commits, reverts, blocked changes, repro hit rate, and pending decisions. Clicking Approve writes an eval case under `evals/cases/`.
+- **Idea to task board.** Takes plain-English requests or links, moves them across Backlog, Research, Formalizer, and Ready, and promotes them to `tasks/*.toml`.
+- **Lander and five walls.** Runs the tiered parallel gate, traces how Lander bisects a failing batch of three commits, lists blinded 2+2 runs with reproduced bugs, and displays `sluice/ledger`.
+- **Skills and autonomy.** Edits `/design-principles`, `/project-goals`, and `/empirical-research`, shows autonomy bounds per area, and copies the five setup prompts.
+
+Press `Cmd+K` or `Ctrl+K` to jump between screens, filter by project, run the gate, or trigger a Lander cycle.
+
+## Build
+
+```sh
+npm run build
+```
+
+TypeScript compiles and Vite writes the static bundle to `dist/`.

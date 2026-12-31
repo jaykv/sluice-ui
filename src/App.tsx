@@ -1,33 +1,41 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FileText,
   GitBranch,
   LayoutGrid,
   RefreshCw,
+  Search,
   Shield,
   Sparkles,
   Zap,
   BarChart3,
 } from "lucide-react";
 import type { FactoryState } from "./types";
-import { fetchState, subscribeState } from "./api";
+import { fetchState, runGateCheck, runQueueCycle, subscribeState } from "./api";
 import { BotAvatar } from "./components/BotAvatar";
 import { MorningView } from "./components/MorningView";
 import { BoardView } from "./components/BoardView";
 import { LanderWallsView } from "./components/LanderWallsView";
 import { SkillsView } from "./components/SkillsView";
+import { CommandPalette, PaletteIcons, type CommandItem } from "./components/CommandPalette";
 
 type Tab = "morning" | "board" | "lander" | "skills";
 
-const BOTS = [
-  "Engineering Manager",
-  "Researcher",
-  "Backlog",
-  "Research",
-  "Formalizer",
-  "Executor",
-  "Perf Demon",
-  "Lander",
+const BOTS: { name: string; tab: Tab }[] = [
+  { name: "Engineering Manager", tab: "morning" },
+  { name: "Researcher", tab: "morning" },
+  { name: "Backlog", tab: "board" },
+  { name: "Research", tab: "board" },
+  { name: "Formalizer", tab: "board" },
+  { name: "Executor", tab: "lander" },
+  { name: "Perf Demon", tab: "lander" },
+  { name: "Lander", tab: "lander" },
+];
+
+const PROJECTS = [
+  { id: "coordinator", label: "Coordinator", icon: LayoutGrid },
+  { id: "feature", label: "Feature Engine", icon: Zap },
+  { id: "performance", label: "Performance Engine", icon: BarChart3 },
 ];
 
 export default function App() {
@@ -35,7 +43,9 @@ export default function App() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("morning");
+  const [projectFilter, setProjectFilter] = useState<string | null>(null);
   const [skillFocus, setSkillFocus] = useState<string | undefined>(undefined);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -64,11 +74,62 @@ export default function App() {
     );
   }, [refresh]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const commands = useMemo<CommandItem[]>(
+    () => [
+      { id: "go-morning", label: "Morning Briefing", hint: "View", icon: PaletteIcons.morning, run: () => setTab("morning") },
+      { id: "go-board", label: "Idea -> Task Board", hint: "View", icon: PaletteIcons.board, run: () => setTab("board") },
+      { id: "go-lander", label: "Lander & Five Walls", hint: "View", icon: PaletteIcons.lander, run: () => setTab("lander") },
+      { id: "go-skills", label: "Skills & Autonomy", hint: "View", icon: PaletteIcons.skills, run: () => setTab("skills") },
+      {
+        id: "act-gate",
+        label: "Run Gate Now",
+        hint: "Action",
+        icon: PaletteIcons.play,
+        run: async () => {
+          try {
+            const res = await runGateCheck();
+            showToast(res.ok ? "All gate walls passed" : "Gate failed");
+            refresh();
+          } catch (err) {
+            showToast(String(err));
+          }
+        },
+      },
+      {
+        id: "act-lander",
+        label: "Run Lander Cycle",
+        hint: "Action",
+        icon: PaletteIcons.merge,
+        run: async () => {
+          try {
+            const res = await runQueueCycle();
+            showToast(res.landed > 0 ? `Landed ${res.landed} commit(s)` : "Queue empty");
+            refresh();
+          } catch (err) {
+            showToast(String(err));
+          }
+        },
+      },
+    ],
+    [refresh, showToast]
+  );
+
   return (
     <div className="flex min-h-screen bg-[#f8fafc] text-slate-900">
       {/* Frosted macOS-inspired Sidebar (Slide 1) */}
       <aside className="sidebar-frost sticky top-0 flex h-screen w-64 shrink-0 flex-col border-r border-slate-200/80 px-4 py-5">
-        <div className="mb-6 flex items-center gap-3 px-1">
+        <div className="mb-4 flex items-center gap-3 px-1">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white shadow-xs">
             S
           </div>
@@ -77,6 +138,21 @@ export default function App() {
             <div className="text-xs text-slate-500">Software Factory</div>
           </div>
         </div>
+
+        {/* Search / Command Palette trigger (Slide 1) */}
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          className="mb-4 flex w-full items-center justify-between rounded-xl border border-slate-200/80 bg-white/75 px-3 py-2 text-xs text-slate-500 transition hover:bg-white hover:text-slate-800"
+        >
+          <span className="flex items-center gap-2">
+            <Search className="h-3.5 w-3.5" />
+            Search
+          </span>
+          <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-500">
+            ⌘K
+          </kbd>
+        </button>
 
         <nav className="space-y-1 text-sm">
           <NavItem
@@ -107,45 +183,60 @@ export default function App() {
           />
         </nav>
 
-        <div className="mt-6">
-          <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="mt-5">
+          <div className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Projects
           </div>
-          <div className="space-y-1 text-xs text-slate-600">
-            <div className="flex items-center gap-2 rounded-lg px-2 py-1.5">
-              <LayoutGrid className="h-3.5 w-3.5 text-slate-400" /> Coordinator
-            </div>
-            <div className="flex items-center gap-2 rounded-lg px-2 py-1.5">
-              <Zap className="h-3.5 w-3.5 text-slate-400" /> Feature Engine
-            </div>
-            <div className="flex items-center gap-2 rounded-lg px-2 py-1.5">
-              <BarChart3 className="h-3.5 w-3.5 text-slate-400" /> Performance Engine
-            </div>
+          <div className="space-y-0.5 text-xs">
+            {PROJECTS.map(({ id, label, icon: Icon }) => {
+              const active = projectFilter === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setProjectFilter(active ? null : id);
+                    setTab("board");
+                  }}
+                  className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left transition ${
+                    active
+                      ? "bg-slate-900 font-medium text-white"
+                      : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-3.5 w-3.5 opacity-70" /> {label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        <div className="mt-6 overflow-y-auto">
-          <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="mt-5 overflow-y-auto">
+          <div className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Bots
           </div>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {BOTS.map((bot) => (
-              <div
-                key={bot}
-                className="flex items-center gap-2.5 rounded-lg px-2 py-1 text-xs text-slate-700"
+              <button
+                key={bot.name}
+                type="button"
+                onClick={() => setTab(bot.tab)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1 text-left text-xs text-slate-700 transition hover:bg-white/70"
               >
-                <BotAvatar name={bot} size="sm" />
-                <span>{bot}</span>
-              </div>
+                <BotAvatar name={bot.name} size="sm" />
+                <span>{bot.name}</span>
+              </button>
             ))}
           </div>
         </div>
 
-        <div className="mt-6">
-          <div className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="mt-5">
+          <div className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             Skills
           </div>
-          <div className="space-y-1 font-mono text-xs text-slate-600">
+          <div className="space-y-0.5 font-mono text-xs text-slate-600">
             {["design-principles", "project-goals", "empirical-research"].map((sk) => (
               <button
                 key={sk}
@@ -154,7 +245,7 @@ export default function App() {
                   setSkillFocus(sk);
                   setTab("skills");
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-slate-200/50"
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/70"
               >
                 <FileText className="h-3.5 w-3.5 text-slate-400" />/{sk}
               </button>
@@ -207,7 +298,13 @@ export default function App() {
                 <MorningView state={state} onToast={showToast} onRefresh={refresh} />
               )}
               {tab === "board" && (
-                <BoardView state={state} onToast={showToast} onRefresh={refresh} />
+                <BoardView
+                  state={state}
+                  projectFilter={projectFilter}
+                  onClearProject={() => setProjectFilter(null)}
+                  onToast={showToast}
+                  onRefresh={refresh}
+                />
               )}
               {tab === "lander" && (
                 <LanderWallsView state={state} onToast={showToast} onRefresh={refresh} />
@@ -224,6 +321,8 @@ export default function App() {
           )}
         </div>
       </main>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={commands} />
 
       {toast && (
         <div className="fixed right-6 bottom-6 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg">
